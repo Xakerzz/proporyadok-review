@@ -22,9 +22,18 @@ async function openPreview() {
   }
   const keyBytes = decode(access.replace(/-/g, '+').replace(/_/g, '/'));
   const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['decrypt']);
-  const response = await fetch('preview.dat');
-  if (!response.ok) throw new Error('Preview download failed');
-  const data = await response.arrayBuffer();
+  const partCount = 21;
+  let loaded = 0;
+  const parts = await Promise.all(Array.from({length:partCount}, async (_, index) => {
+    const name = `package-${String(index).padStart(2, '0')}.bin`;
+    const response = await fetch(name);
+    if (!response.ok) throw new Error('Preview download failed');
+    const part = await response.arrayBuffer();
+    loaded += 1;
+    status.textContent = `Открываем макет… ${Math.round(100 * loaded / partCount)}%`;
+    return part;
+  }));
+  const data = await new Blob(parts).arrayBuffer();
   const bytes = await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12)}, key, data.slice(12));
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   const {pages, files, css} = await new Response(stream).json();
